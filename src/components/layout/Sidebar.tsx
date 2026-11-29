@@ -1,154 +1,108 @@
 "use client";
 
-import { cn, orgRoute } from "@/lib/utils";
-import { useAuthStore } from "@/store/auth";
-import { HeadphonesIcon, LogOut, X } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
-import { useBranding } from "@/providers/branding-provider";
+import { useTheme } from "next-themes";
+import { TenantAppSidebar } from "@bengo-hub/shared-ui-lib/tenant";
+import type { AppSidebarGroup, AppSidebarItem } from "@bengo-hub/shared-ui-lib/navigation";
+import { orgRoute } from "@/lib/utils";
+import { useAuthStore } from "@/store/auth";
+import { SERVICE_KEY } from "@/providers/branding-provider";
 import { useServicePermissions } from "@/hooks/useServicePermissions";
 import { visibleNav, type NavItem } from "@/lib/nav";
+import type { MessageKey } from "@/lib/i18n";
+import type { ServiceRole } from "@/lib/rbac/permissions";
 import { useT } from "@/hooks/useT";
 
 interface SidebarProps {
   open?: boolean;
-  onClose?: () => void;
+  onOpenChange?: (open: boolean) => void;
 }
 
-function NavLinks({
-  title,
-  items,
-  orgSlug,
-  pathname,
-  onNavigate,
-}: {
-  title: string;
-  items: NavItem[];
-  orgSlug: string;
-  pathname: string;
-  onNavigate?: () => void;
-}) {
-  const { t } = useT();
-  // The longest matching href wins, so "/admin" is not also lit on "/admin/teams".
-  const activeHref = items
-    .map((i) => i.href)
-    .filter((href) => {
-      const full = orgRoute(orgSlug, href);
-      return pathname === full || pathname.startsWith(`${full}/`);
-    })
-    .sort((a, b) => b.length - a.length)[0];
+/**
+ * The admin section is long, so the sidebar splits it into smaller headed groups. The admin
+ * overview page still reads the whole "admin" section from lib/nav.
+ */
+const ADMIN_GROUPS: { key: string; title: MessageKey; ids: string[] }[] = [
+  { key: "admin", title: "nav.sectionAdmin", ids: ["admin", "admin-teams", "admin-agents", "admin-users", "admin-roles"] },
+  { key: "knowledge", title: "nav.sectionKnowledge", ids: ["admin-kb", "admin-macros", "admin-categories"] },
+  { key: "sla", title: "nav.sectionSla", ids: ["admin-analytics", "admin-sla", "admin-sla-calendars", "admin-sla-report"] },
+  { key: "config", title: "nav.sectionConfig", ids: ["admin-routing", "admin-settings"] },
+];
 
-  return (
-    <div className="mt-6">
-      <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-sidebar-muted">{title}</p>
-      <div className="space-y-1">
-        {items.map((item) => {
-          const Icon = item.icon;
-          const active = item.href === activeHref;
-          return (
-            <Link
-              key={item.id}
-              href={orgRoute(orgSlug, item.href)}
-              onClick={onNavigate}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
-                active
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-foreground",
-              )}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{t(item.label)}</span>
-            </Link>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-export function Sidebar({ open, onClose }: SidebarProps) {
+export function Sidebar({ open = false, onOpenChange }: SidebarProps) {
   const pathname = usePathname() ?? "";
   const params = useParams();
   const orgSlug = (params.orgSlug as string) || "";
+  const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
-  const { tenant } = useBranding();
-  const { can } = useServicePermissions(orgSlug);
+  const { role: serviceRole, can } = useServicePermissions(orgSlug);
   const sections = visibleNav(can);
+  const { resolvedTheme, setTheme } = useTheme();
   const { t } = useT();
 
+  const toItem = (item: NavItem): AppSidebarItem => ({
+    key: item.id,
+    href: orgRoute(orgSlug, item.href),
+    label: t(item.label),
+    icon: item.icon,
+  });
+
+  const groups: AppSidebarGroup[] = [];
+  for (const s of sections) {
+    if (s.id !== "admin") {
+      groups.push({ key: s.id, label: t(s.title), items: s.items.map(toItem) });
+      continue;
+    }
+    const placed = new Set<string>();
+    for (const g of ADMIN_GROUPS) {
+      const items = s.items.filter((i) => g.ids.includes(i.id));
+      items.forEach((i) => placed.add(i.id));
+      groups.push({ key: g.key, label: t(g.title), items: items.map(toItem) });
+    }
+    // Anything added to the admin section later still shows, under Admin.
+    const rest = s.items.filter((i) => !placed.has(i.id));
+    if (rest.length > 0) groups[groups.findIndex((g) => g.key === "admin")].items.push(...rest.map(toItem));
+  }
+
+  // The longest matching href wins, so "/admin" is not also lit on "/admin/teams" and
+  // "/tickets" is not lit on "/tickets/new".
+  const activeHref = groups
+    .flatMap((g) => g.items.map((i) => i.href))
+    .filter((href) => pathname === href || pathname.startsWith(`${href}/`))
+    .sort((a, b) => b.length - a.length)[0];
+
+  const roleKey: ServiceRole = serviceRole ?? "agent";
+  const userName = user?.fullName || user?.firstName || user?.email?.split("@")[0] || null;
+
   return (
-    <>
-      {open && (
-        <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden" onClick={onClose} aria-hidden />
-      )}
-      <aside
-        className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-[272px] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-transform duration-300",
-          "lg:static lg:z-auto lg:translate-x-0",
-          open ? "translate-x-0" : "-translate-x-full",
-        )}
-      >
-        <div className="flex flex-1 flex-col overflow-y-auto px-3 py-5">
-          <div className="flex items-center justify-between px-3">
-            <Link href={`/${orgSlug}`} onClick={onClose} className="flex min-w-0 items-center gap-3">
-              {tenant?.logoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={tenant.logoUrl} alt={tenant.name} className="h-9 w-auto object-contain" />
-              ) : (
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary">
-                  <HeadphonesIcon className="h-5 w-5 text-primary-foreground" />
-                </div>
-              )}
-              <div className="min-w-0">
-                <p className="truncate text-sm font-bold">{tenant?.orgName || t("shell.support")}</p>
-                <p className="text-[10px] font-semibold uppercase tracking-widest text-sidebar-muted">{t("common.appName")}</p>
-              </div>
-            </Link>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t("shell.closeMenu")}
-              className="rounded-lg p-1.5 text-sidebar-muted hover:bg-sidebar-accent lg:hidden"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          {sections.map((s) => (
-            <NavLinks
-              key={s.id}
-              title={t(s.title)}
-              items={s.items}
-              orgSlug={orgSlug}
-              pathname={pathname}
-              onNavigate={onClose}
-            />
-          ))}
-        </div>
-
-        <div className="border-t border-sidebar-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:pb-3">
-          <div className="flex items-center gap-3 rounded-xl bg-sidebar-accent px-3 py-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-xs font-bold uppercase text-primary">
-              {tenant?.name?.[0] || orgSlug?.[0]}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold">{tenant?.name || orgSlug}</p>
-              <p className="text-[10px] text-sidebar-muted">{t("shell.supportHub")}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void logout()}
-              className="rounded-lg p-2 text-sidebar-muted transition-colors hover:text-destructive"
-              aria-label={t("common.signOut")}
-              title={t("common.signOut")}
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      </aside>
-    </>
+    <TenantAppSidebar
+      id="app-sidebar"
+      appName={t("common.appName")}
+      serviceKey={SERVICE_KEY}
+      brand={{ href: `/${orgSlug}`, badge: user ? t(`role.${roleKey}`) : undefined }}
+      groups={groups}
+      pathname={pathname}
+      isActive={(item) => item.href === activeHref}
+      LinkComponent={Link}
+      user={user ? { name: userName, email: user.email } : null}
+      onSignOut={() => void logout()}
+      theme={{
+        isDark: resolvedTheme === "dark",
+        onToggle: () => setTheme(resolvedTheme === "dark" ? "light" : "dark"),
+      }}
+      mobileOpen={open}
+      onMobileOpenChange={onOpenChange}
+      labels={{
+        navigation: t("shell.mainNavigation"),
+        signedInAs: t("shell.signedInAs"),
+        signOut: t("common.signOut"),
+        soon: t("shell.soon"),
+        collapse: t("shell.collapseSidebar"),
+        expand: t("shell.expandSidebar"),
+        closeMenu: t("shell.closeMenu"),
+        darkMode: t("shell.darkMode"),
+      }}
+    />
   );
 }

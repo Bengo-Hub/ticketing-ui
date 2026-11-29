@@ -53,10 +53,11 @@ export default function OrgLayout({ children }: { children: React.ReactNode }) {
           availableOffline={[t("shell.offlineReadable")]}
           disabledOffline={[t("shell.offlineDisabled")]}
         />
-        <div className="flex min-h-dvh flex-col">
-          <Header onMenuClick={() => setSidebarOpen(true)} />
-          <div className="flex flex-1 overflow-hidden">
-            <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+        {/* The shared sidebar runs the full height on the left (sticky from lg, a drawer below it). */}
+        <div className="flex h-dvh overflow-hidden">
+          <Sidebar open={sidebarOpen} onOpenChange={setSidebarOpen} />
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <Header onMenuClick={() => setSidebarOpen(true)} />
             {/* Bottom padding keeps content clear of the phone bottom bar and the iOS home indicator. */}
             <main className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:p-6 lg:pb-6">
               <RouteGuard>{children}</RouteGuard>
