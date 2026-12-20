@@ -9,13 +9,16 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useBranding } from "@/providers/branding-provider";
 import { useVisibleServices, AppSwitcherGrid, type ServiceKey } from "@bengo-hub/shared-ui-lib/app-switcher";
-import { AccountPanel } from "@bengo-hub/shared-ui-lib/account-panel";
+import { AccountPanel, ANY_SERVICE } from "@bengo-hub/shared-ui-lib/account-panel";
 import { useServicePermissions } from "@/hooks/useServicePermissions";
 import { PERM, type ServiceRole } from "@/lib/rbac/permissions";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { LanguageSwitch } from "@/components/common/language-switch";
 import { useT } from "@/hooks/useT";
 import { SUBSCRIPTIONS_UI_URL } from "@/lib/subscriptions";
+
+const AUTH_API_URL =
+  process.env.NEXT_PUBLIC_AUTH_API_URL || process.env.NEXT_PUBLIC_SSO_URL || "https://sso.codevertexafrica.com";
 
 const SERVICE_URLS: Partial<Record<ServiceKey, string>> = {
   pos: process.env.NEXT_PUBLIC_POS_UI_URL ?? "https://pos.codevertexafrica.com",
@@ -112,6 +115,16 @@ export function Header({ onMenuClick }: HeaderProps) {
               onSignOut={() => {
                 setProfileOpen(false);
                 void logout();
+              }}
+              // Ticketing is platform-wide: listed when the person owns or administers two or more
+              // organisations; switching signs in again for that organisation.
+              orgSwitcher={{
+                authApiBase: AUTH_API_URL,
+                getAccessToken: () => useAuthStore.getState().session?.accessToken,
+                service: ANY_SERVICE,
+                currentSlug: orgSlug,
+                userKey: (user as { id?: string; email?: string })?.id ?? (user as { email?: string })?.email ?? null,
+                onSwitch: (slug: string) => void redirectToSSO(slug, `/${slug}`),
               }}
             >
               <div className="flex flex-col gap-3">
